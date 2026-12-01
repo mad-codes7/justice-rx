@@ -199,4 +199,100 @@ def render_command_center(court):
             plot(px.bar(types,x="Type code",y="Cases"),"bento_types")
         if known:
             plot(px.histogram(x=[p for _,p in known],nbins=10,range_x=[0,1],labels={"x":"Delay probability"}),"bento_hist")
+    render_deep_intelligence(court, cases, active, closed, probs, rows, today, start, horizon, filed, disposed)
     st.caption("All figures are derived from local court records and stored forecasts; no synthetic statistics.")
+
+
+def render_deep_intelligence(court, cases, active, closed, probs, capacity, today, start, horizon, filed, disposed):
+    st.markdown("### Strategic intelligence")
+    clearance = disposed/filed if filed else None
+    valid_durations = [(date.fromisoformat(c["completed_at"][:10])-date.fromisoformat(c["filing_date"])).days
+                       for c in closed if c.get("completed_at") and start.isoformat() <= c["completed_at"][:10] <= today.isoformat()]
+    valid_durations = [d for d in valid_durations if d>=0]
+    ages = [(today-date.fromisoformat(c["filing_date"])).days for c in active]
+    for col,(label,value) in zip(st.columns(4),[
+        ("Period clearance ratio",f"{clearance:.0%}" if clearance is not None else "—"),
+        ("Net filing pressure",f"{filed-disposed:+d}"),
+        ("Median completed duration",f"{pd.Series(valid_durations).median():.0f} d" if valid_durations else "—"),
+        ("Active older than 2 years",sum(d>730 for d in ages))]):
+        col.metric(label,value)
+    st.caption("Clearance ratio = recorded disposals / filings during the selected period; net pressure excludes transfers.")
+    left,right=st.columns([1,2])
+    with left:
+        with st.container(border=True):
+            st.subheader("Backlog age profile")
+            bands=["0–90 days","91–180 days","181–365 days","366–730 days","Over 730 days"]
+            counts=[sum(d<=90 for d in ages),sum(90<d<=180 for d in ages),sum(180<d<=365 for d in ages),sum(365<d<=730 for d in ages),sum(d>730 for d in ages)]
+            if ages:
+                fig=go.Figure(go.Bar(x=counts,y=bands,orientation="h",marker_color=COLORS))
+                fig.update_yaxes(autorange="reversed")
+                plot(fig,"deep_age")
+            else:
+                st.info("No active filings.")
+    with right:
+        with st.container(border=True):
+            st.subheader("Capacity pressure heatmap")
+            if capacity:
+                grouped=pd.DataFrame(capacity).groupby(["Kind","Date"])[["Booked","Capacity"]].sum()
+                load=(grouped.Booked/grouped.Capacity.replace(0,float("nan"))*100).unstack("Date")
+                days=[(today+timedelta(days=i)).isoformat() for i in range(horizon)]
+                load=load.reindex(index=list(KINDS),columns=days)
+                fig=go.Figure(go.Heatmap(z=load.to_numpy(),x=days,y=[KINDS[k] for k in load.index],
+                    zmin=0,zmax=100,colorscale=[[0,"#23364c"],[.5,"#57c4bb"],[.8,"#e5b76f"],[1,"#e27e89"]],
+                    colorbar=dict(title="%"),hovertemplate="%{y}<br>%{x}<br>%{z:.0f}% booked<extra></extra>"))
+                plot(fig,"deep_heatmap")
+                st.caption("Blank cells indicate no rostered capacity, not zero utilization.")
+            else:
+                st.info("Configure resource rosters to calculate daily load.")
+    with st.container(border=True):
+        st.subheader("Case intelligence explorer")
+        st.caption("Filter current active records and open a case directly.")
+        a,b,c=st.columns([2,1,1])
+        with a:
+            query=st.text_input("Search reference or CNR",key="deep_query").strip().casefold()
+        with b:
+            risk=st.selectbox("Risk band",["All","High","Moderate","Low","Unavailable"],key="deep_risk")
+        with c:
+            stage=st.selectbox("Stage",["All"]+sorted({c["stage"] for c in active}),key="deep_stage")
+        matches=[]
+        for record,p in probs:
+            band="Unavailable" if p is None else "High" if p>=.5 else "Moderate" if p>=.25 else "Low"
+            if risk!="All" and band!=risk or stage!="All" and record["stage"]!=stage:
+                continue
+            if query not in (str(record.get("filing_reference") or "")+" "+str(record.get("cnr") or "")).casefold():
+                continue
+            matches.append({"ID":record["id"],"Reference":record["filing_reference"],"Stage":record["stage"],
+                "Age (days)":(today-date.fromisoformat(record["filing_date"])).days,"Risk band":band,"Delay risk %":round(p*100,1) if p is not None else None})
+        if matches:
+            frame=pd.DataFrame(matches).sort_values("Age (days)",ascending=False)
+            st.dataframe(frame.drop(columns="ID"),hide_index=True)
+            lookup=dict(zip(frame.ID,frame.Reference))
+            selected=st.selectbox("Inspect case",list(lookup),format_func=lookup.get,key="deep_case")
+            if st.button("Open selected case",type="primary",key="deep_open"):
+                sc,dc,cn=court
+                st.session_state[f"registered_case_{sc}_{dc}_{cn}"]=selected
+                st.session_state["workspace_destination"]="Cases"
+                if "ov_court" in st.session_state:
+                    st.session_state["case_register_court"]=st.session_state["ov_court"]
+                st.rerun()
+            st.download_button("Export filtered records",frame.drop(columns="ID").to_csv(index=False),"case-intelligence.csv","text/csv",key="deep_export")
+        else:
+            st.info("No cases match these filters.")
+    with st.container(border=True):
+        st.subheader("Capacity scenario")
+        st.caption("Illustrative workload arithmetic, not a disposal forecast. Existing reservations are not changed.")
+        total_staff=sum(r["Capacity"] for r in capacity if r["Kind"]=="staff")
+        total_room=sum(r["Capacity"] for r in capacity if r["Kind"]=="courtroom")
+        total_session=sum(r["Capacity"] for r in capacity if r["Kind"]=="session")
+        booked_staff=sum(r["Booked"] for r in capacity if r["Kind"]=="staff")
+        booked_room=sum(r["Booked"] for r in capacity if r["Kind"]=="courtroom")
+        booked_session=sum(r["Booked"] for r in capacity if r["Kind"]=="session")
+        extra=st.slider("Additional compatible hearing hours per working day",0,8,0,key="deep_scenario")
+        working=sum((today+timedelta(days=i)).weekday()<5 for i in range(horizon))
+        baseline=min(max(0,total_room-booked_room),max(0,total_session-booked_session))//60
+        proposed=baseline+extra*working
+        a,b,c=st.columns(3)
+        a.metric("Free scrutiny equivalents",max(0,total_staff-booked_staff)//30)
+        b.metric("Hearing capacity upper bound",baseline)
+        c.metric("Scenario upper bound",proposed,delta=proposed-baseline,delta_color="off")
+        st.caption("60-minute hearings and 30-minute scrutiny tasks. Aggregate upper bounds do not establish matching time slots or judge availability; use the scheduler for feasible reservations.")

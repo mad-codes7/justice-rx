@@ -12,16 +12,16 @@ from src.case_planner import plan_queue, approve_proposal, TASK_DEFINITIONS
 from src.resource_store import list_bookings, case_booking_history, complete_case_booking, list_resources
 
 
-PALETTE = ["#236b65", "#466b91", "#c69b61", "#8a9ba5", "#a8c7bc"]
+PALETTE = ["#57c4bb", "#7299e4", "#e5b76f", "#a3a9dc", "#8cb8a7"]
 
 
 def styled(fig):
-    fig.update_layout(template="plotly_white", font=dict(family="Arial, sans-serif", color="#334b59", size=12),
-                      paper_bgcolor="white", plot_bgcolor="white", colorway=PALETTE,
+    fig.update_layout(template="plotly_dark", font=dict(family="Arial, sans-serif", color="#c9d9e8", size=12),
+                      paper_bgcolor="#182639", plot_bgcolor="#182639", colorway=PALETTE,
                       margin=dict(l=28,r=22,t=64,b=36), height=320,
-                      title_font=dict(size=17,color="#142d3b"), legend_title_text="")
-    fig.update_xaxes(gridcolor="#eef2f0", zeroline=False, automargin=True)
-    fig.update_yaxes(gridcolor="#eef2f0", zeroline=False, automargin=True)
+                      title_font=dict(size=17,color="#e3edf6"), legend_title_text="")
+    fig.update_xaxes(gridcolor="#304155", zeroline=False, automargin=True)
+    fig.update_yaxes(gridcolor="#304155", zeroline=False, automargin=True)
     return fig
 
 
@@ -55,7 +55,7 @@ def render_case_extensions(case, court, forecast, cohort):
             fig = go.Figure(go.Indicator(mode="gauge+number", value=score, number={"suffix":"/100"},
                 gauge={"axis":{"range":[0,100]}, "bar":{"color":"#236b65"},
                        "bgcolor":"#e8efec","borderwidth":0}))
-            fig.update_layout(height=210,margin=dict(l=24,r=24,t=22,b=12),paper_bgcolor="white",font={"color":"#142d3b"})
+            fig.update_layout(height=210,margin=dict(l=24,r=24,t=22,b=12),paper_bgcolor="#182639",font={"color":"#e3edf6"})
             st.plotly_chart(fig,key=f"confidence_{case['id']}",config={"displayModeBar":False})
         with detail:
             st.metric("Evidence quality (heuristic)", f"{score}/100")
@@ -87,7 +87,18 @@ def render_case_extensions(case, court, forecast, cohort):
         st.plotly_chart(px.bar(df, x="Filing", y="Actual days", title="Closest locally completed cases"), key=f"similar_{case['id']}")
     else:
         st.caption("No locally completed matching records yet. Historical data contains aggregate evidence, not individual case records.")
-    st.subheader("Case timeline")
+    st.subheader("Case lifecycle")
+    stages = ["registered","scrutiny_scheduled","scrutinized","hearing_scheduled","heard","disposed"]
+    labels = ["Registered","Scrutiny booked","Scrutiny complete","Hearing booked","Hearing complete","Disposed"]
+    current = stages.index(case["stage"]) if case["stage"] in stages else None
+    if current is not None:
+        for i, col in enumerate(st.columns(3)):
+            with col:
+                for j in (i, i+3):
+                    marker = "✓" if j < current else "●" if j == current else "○"
+                    st.write(f"{marker} {labels[j]}")
+        st.caption("Workflow sequence; prior milestones are inferred from stage, not independently verified.")
+    st.subheader("Recorded event history")
     events = [{"Event":"Filed", "Date":case["filing_date"], "Status":"Recorded"}]
     if case.get("created_at"):
         events.append({"Event":"Registered in system","Date":case["created_at"],"Status":"Recorded"})
@@ -101,8 +112,8 @@ def render_case_extensions(case, court, forecast, cohort):
     items = []
     for event in ordered:
         label, when, status = (escape(str(event[k])) for k in ("Event","Date","Status"))
-        items.append(f'<div style="position:relative;padding:0 0 18px 20px;border-left:2px solid #b8d0c9;margin-left:8px"><span style="position:absolute;left:-6px;top:5px;width:10px;height:10px;border-radius:50%;background:#236b65"></span><strong style="color:#142d3b">{label}</strong><div style="font-size:.82rem;color:#526871">{when.replace("T"," ")} · {status}</div></div>')
-    st.markdown('<div style="background:white;border:1px solid #dce5e2;border-radius:14px;padding:22px">'+''.join(items)+'</div>',unsafe_allow_html=True)
+        items.append(f'<div style="position:relative;padding:0 0 18px 20px;border-left:2px solid #b8d0c9;margin-left:8px"><span style="position:absolute;left:-6px;top:5px;width:10px;height:10px;border-radius:50%;background:#236b65"></span><strong style="color:#e3edf6">{label}</strong><div style="font-size:.82rem;color:#a9bdce">{when.replace("T"," ")} · {status}</div></div>')
+    st.markdown('<div style="background:#182639;border:1px solid #304155;border-radius:14px;padding:22px">'+''.join(items)+'</div>',unsafe_allow_html=True)
     st.caption("Current stage: "+case["stage"].replace("_"," ").title()+". Booking dates are reservations, not proof of completed hearings.")
 
 
@@ -132,7 +143,7 @@ def render_overview(court):
     if cases:
         df=pd.DataFrame(cases)
         df["Month"]=pd.to_datetime(df["filing_date"]).dt.to_period("M").astype(str)
-        a,b=st.columns(2)
+        a,b=st.columns([1,2])
         with a:
             stage = df.assign(Stage=df["stage"].str.replace("_"," ").str.title()).groupby("Stage").size().reset_index(name="Cases")
             chart(px.pie(stage,names="Stage",values="Cases",hole=.65,title="Case lifecycle",color_discrete_sequence=PALETTE),"ops_stage")
@@ -184,13 +195,22 @@ def render_scheduler(court):
     if msg:=st.session_state.pop("scheduler_message",None):
         st.success(msg)
     st.subheader("Confirmed schedule")
-    today=date.today()
-    bookings=list_bookings(*court,from_date=today.isoformat(),to_date=(today+timedelta(days=30)).isoformat())
+    left, middle, right = st.columns(3)
+    with left:
+        view = st.radio("Calendar view", ["Day", "Week", "Month"], horizontal=True)
+    with middle:
+        today = st.date_input("Starting date", value=date.today(), key="scheduler_date")
+    with right:
+        resource_filter = st.selectbox("Resource type", ["All", "courtroom", "staff", "session"])
+    days = {"Day":1,"Week":7,"Month":30}[view]
+    bookings=list_bookings(*court,from_date=today.isoformat(),to_date=(today+timedelta(days=days-1)).isoformat())
+    if resource_filter != "All":
+        bookings = [b for b in bookings if b["resource_type"] == resource_filter]
     if bookings:
         df=pd.DataFrame(bookings)
         df["Start"]=pd.to_datetime(df["booking_date"]+" "+df["start_time"])
         df["End"]=pd.to_datetime(df["booking_date"]+" "+df["end_time"])
-        chart(px.timeline(df,x_start="Start",x_end="End",y="resource_name",color="task_type",hover_data=["case_id"],title="30-day resource calendar",color_discrete_sequence=PALETTE),"sched_calendar")
+        chart(px.timeline(df,x_start="Start",x_end="End",y="resource_name",color="task_type",hover_data=["case_id"],title=f"{view} resource calendar",color_discrete_sequence=PALETTE),"sched_calendar")
         st.dataframe(df[["case_id","resource_name","booking_date","start_time","end_time","task_type"]],hide_index=True)
     else:
         st.info("No confirmed upcoming reservations.")
@@ -202,3 +222,50 @@ def render_scheduler(court):
                     if complete_case_booking(cid,task,definition["next_stage"]):
                         st.rerun()
                     st.warning("Task can only be completed after its confirmed booking ends.")
+
+
+def render_prediction_panel(forecast, cohort, key):
+    risk = forecast.delay_probability
+    a,b,d = st.columns(3)
+    a.metric("Delay risk", f"{risk:.1%}" if risk is not None else "Unavailable")
+    b.metric("Median duration", f"{forecast.median_months:g} months" if forecast.median_months is not None else "Unavailable")
+    score = confidence(forecast, cohort)
+    d.metric("Evidence quality", f"{score}/100" if score is not None else "Unavailable")
+    lo, mid, hi = forecast.lower_months, forecast.median_months, forecast.upper_months
+    if all(v is not None and isfinite(v) for v in (lo,mid,hi)) and 0 <= lo <= mid <= hi:
+        fig = go.Figure(go.Scatter(x=[mid], y=["Duration estimate"], mode="markers",
+            marker=dict(size=14,color=PALETTE[0]), error_x=dict(type="data", symmetric=False,
+            array=[hi-mid], arrayminus=[mid-lo], color=PALETTE[1], thickness=5, width=12)))
+        fig.update_xaxes(title="Months from filing", rangemode="tozero")
+        fig.update_layout(title=f"Estimated interval · {lo:g}–{hi:g} months")
+        chart(fig, f"interval_{key}")
+    st.caption("Historical prototype forecast. Evidence quality is heuristic, not calibrated certainty.")
+
+
+def render_case_workspace(court, labels):
+    records = list_cases(*court)
+    left, right = st.columns([1,2])
+    with left:
+        query = st.text_input("Search filing reference, CNR or case type", key="workspace_search").strip().casefold()
+        stages = sorted({c["stage"] for c in records})
+        stage = st.selectbox("Workflow stage", ["All"]+stages, key="workspace_stage")
+        matches = [c for c in records if (stage == "All" or c["stage"] == stage) and
+                   query in " ".join(str(v or "") for v in (c.get("filing_reference"),c.get("cnr"),c.get("case_type"),labels.get(c.get("case_type"),""))).casefold()]
+        st.caption(f"{len(matches)} matching records")
+        if not matches:
+            st.info("No matching cases.")
+            return None
+        by_id = {c["id"]:c for c in matches}
+        selected = st.selectbox("Select case", list(by_id), format_func=lambda cid:by_id[cid]["filing_reference"], key="workspace_select")
+    with right:
+        c = by_id[selected]
+        st.subheader(c["filing_reference"])
+        st.caption(str(labels.get(c["case_type"],c["case_type"])))
+        a,b = st.columns(2)
+        a.metric("Stage", c["stage"].replace("_"," ").title())
+        b.metric("Filed", c["filing_date"])
+        st.write("CNR:", c.get("cnr") or "Not recorded")
+        st.write("Source:", c.get("source") or "Not recorded")
+        if st.button("Open full case workspace", type="primary", key="workspace_open"):
+            return selected
+    return None

@@ -556,3 +556,48 @@ def reset_demo_courts(*, db_path=DEFAULT_DB):
                 conn.executemany("""INSERT INTO weekly_availability
                     (resource_id,day_of_week,start_time,end_time) VALUES (?,?,?,?)""",
                     [(rid, day, *DEFAULT_WINDOWS[kind]) for day in range(5)])
+
+
+def reschedule_case_task(case_id, task_type, old_date, old_start, new_date, new_start, *, db_path=DEFAULT_DB):
+    """Atomically move every resource for a scheduled task, or leave all unchanged."""
+    try:
+        old = datetime.fromisoformat(f"{old_date}T{old_start}")
+        new = datetime.fromisoformat(f"{new_date}T{new_start}")
+        if old <= datetime.now() or new <= datetime.now():
+            return False, "Only future reservations can be moved."
+    except (ValueError, TypeError):
+        return False, "Invalid date or time."
+    with _connect(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        case = conn.execute("SELECT * FROM cases WHERE id=?", (case_id,)).fetchone()
+        if not case or task_type not in ("hearing","scrutiny") or case["stage"] != task_type+"_scheduled":
+            return False, "Case stage changed; refresh the calendar."
+        rows = conn.execute("""SELECT b.*, r.resource_type FROM resource_bookings b
+            JOIN court_resources r ON r.id=b.resource_id
+            WHERE b.case_id=? AND b.task_type=? AND b.booking_date=? AND b.start_time=? AND b.status='confirmed'""",
+            (case_id,task_type,old_date,old_start)).fetchall()
+        required = ["courtroom","session"] if task_type=="hearing" else ["staff"]
+        if sorted(r["resource_type"] for r in rows) != sorted(required):
+            return False, "Reservation changed; refresh the calendar."
+        if old == new:
+            return True, "Slot unchanged."
+        conn.execute("SAVEPOINT move_task")
+        for row in rows:
+            conn.execute("UPDATE resource_bookings SET status='rescheduled-' || id WHERE id=?", (row["id"],))
+        for row in rows:
+            end = new + (datetime.fromisoformat(f"{old_date}T{row['end_time']}")-old)
+            end_time = end.strftime("%H:%M")
+            start_time = new.strftime("%H:%M")
+            day = new.date().isoformat()
+            roster = conn.execute("""SELECT 1 FROM weekly_availability WHERE resource_id=?
+                AND day_of_week=? AND start_time<=? AND end_time>=?""",
+                (row["resource_id"],new.weekday(),start_time,end_time)).fetchone()
+            if end.date()!=new.date() or not roster or not _booking_available(conn,row["resource_id"],day,start_time,end_time):
+                conn.execute("ROLLBACK TO move_task")
+                conn.execute("RELEASE move_task")
+                return False, "Conflict: resource unavailable, blocked or already booked. Original booking retained."
+            conn.execute("""INSERT INTO resource_bookings(resource_id,case_id,booking_date,start_time,end_time,task_type,notes,created_at)
+                VALUES (?,?,?,?,?,?,?,?)""",(row["resource_id"],case_id,day,start_time,end_time,task_type,
+                f"Rescheduled from {old_date} {old_start}",datetime.now().isoformat()))
+        conn.execute("RELEASE move_task")
+        return True, "All task resources rescheduled successfully."

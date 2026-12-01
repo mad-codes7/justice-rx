@@ -34,7 +34,7 @@ from src.resource_allocation import allocate_resources
 from src.resource_store import (
     list_resources, reset_demo_courts, set_resource_counts, RESOURCE_LABELS, close_case,
 )
-from src.dashboard.operational_extensions import render_case_extensions, render_overview, render_scheduler
+from src.dashboard.operational_extensions import render_case_extensions, render_overview, render_scheduler, render_prediction_panel, render_case_workspace
 from src.demo_filing import create_sample_filing
 from src.pdf_extractor import validate_pdf, extract_pages, extract_fields, ocr_available
 
@@ -174,6 +174,31 @@ section[data-testid="stSidebar"] [role="radiogroup"] label{margin:3px 0;padding:
     .stage-badge,.resource-type-badge {border-radius:6px;font-size:.72rem;padding:4px 8px}
     .empty-state {padding:24px}
     @media(max-width:700px){.block-container{padding:2rem 1rem 3rem}.court-banner{min-height:100px;padding:20px}.stTabs [role="tab"]{padding:8px}.filing-steps li{font-size:.72rem}}
+
+
+/* Intelligence command center */
+:root {--ink:#e3edf6;--teal:#57c4bb;--paper:#101a29;--line:#304155}
+[data-testid="stAppViewContainer"],[data-testid="stApp"],[data-testid="stHeader"] {background:var(--paper);color:var(--ink)}
+[data-testid="stMain"] :is(h1,h2,h3,p,label),.record-title,.record-type,.section-header {color:var(--ink)}
+[data-testid="stMain"] [data-testid="stCaptionContainer"] p,.page-desc,.empty-hint {color:#a9bdce}
+section[data-testid="stSidebar"] {background:#0b1421;border-right:1px solid #304155}
+.court-banner {background-color:#172a40;border:1px solid #38506a;min-height:112px}
+.court-banner .eyebrow {color:#90d7d1}
+[data-testid="stMain"] [data-testid="stMetric"],[data-testid="stMain"] [data-testid="stPlotlyChart"],[data-testid="stMain"] [data-testid="stExpander"],.case-row,.empty-state,.resource-card,.st-key-filing_intake,.intake-options,[data-testid="stForm"] {background:#182639;border:1px solid #304155;box-shadow:none}
+[data-testid="stMain"] [data-testid="stMetricValue"] {color:#e3edf6}
+[data-testid="stMain"] [data-testid="stMetricLabel"] p,.resource-card p,.intake-heading p {color:#a9bdce}
+.case-row:hover {background:#22354a;border-color:#57c4bb}
+.stage-badge,.resource-type-badge {background:#263d52;color:#c2e0ed}
+.stApp button[kind^="primary"] {background:#23857f;border-color:#23857f;color:#fff}
+.filing-steps li {background:#182639;color:#b4c9da;border-color:#304155}
+.filing-steps [aria-current] {background:#214346;color:#d5f4ef}
+.st-key-filing_intake [data-testid="stFileUploaderDropzone"] {background:#142e37;border-color:#4f958f}
+.st-key-filing_intake [data-testid="stFileUploaderDropzone"]:is(:hover,:focus-within) {background:#1b3c45}
+.jrx-skeleton {display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:12px 0}
+.jrx-skeleton span {height:86px;border-radius:12px;background:linear-gradient(100deg,#182639 30%,#304155 50%,#182639 70%);background-size:220% 100%;animation:jrxload 1.4s infinite}
+@keyframes jrxload {to {background-position:-220% 0}}
+@media(prefers-reduced-motion:reduce){.jrx-skeleton span{animation:none}}
+@media(max-width:640px){.jrx-skeleton{grid-template-columns:1fr}}
 
 </style>
 """, unsafe_allow_html=True)
@@ -339,6 +364,7 @@ def _render_forecast(forecast: ForecastResult, generated_at: str | None, key, co
             st.write(f"Historical comparison: {cohort['resolved']:,} resolved cases of this type at this court had a median duration of {cohort['median']} months.")
         return
 
+    render_prediction_panel(forecast, cohort, key)
     duration, comparison = st.columns([1, 2], vertical_alignment="center")
     if forecast.median_months is not None:
         duration.metric("Estimated time to close", f"{forecast.median_months} months")
@@ -561,7 +587,12 @@ if page == "Overview":
             st.rerun()
     court = (sc, dc, int(cn))
     cases = ongoing_cases(court)
-    render_overview(court)
+    loading = st.empty()
+    loading.markdown('<div class="jrx-skeleton" aria-label="Loading court analytics"><span></span><span></span><span></span></div>', unsafe_allow_html=True)
+    try:
+        render_overview(court)
+    finally:
+        loading.empty()
     st.subheader(f"Ongoing cases ({len(cases)})")
     if cases:
         by_id = {case["id"]: case["filing_reference"] for case in cases}
@@ -624,6 +655,11 @@ elif page == "Cases":
             else:
                 show_filing(focused, court, case_types)
             st.stop()
+        with st.expander("Case management workspace · search and preview", expanded=True):
+            selected_record = render_case_workspace(court, case_types)
+            if selected_record is not None:
+                open_filing(court_key, selected_record)
+                st.rerun()
         tab_upload, tab_list, tab_solved = st.tabs(["Upload PDF", "Ongoing Cases", "Solved Cases"], key=f"filings_section_{court_key}", on_change="rerun")
 
         # ────── TAB: PDF Upload ──────
@@ -680,8 +716,13 @@ elif page == "Cases":
                     document_key = sha256(file_bytes).hexdigest()
                     extraction = st.session_state.get(f"extracted_pdf_{court_key}")
                     if extraction is None or extraction[0] != document_key:
-                        with st.spinner("Extracting text from PDF..."):
-                            extraction = (document_key, extract_pages(file_bytes, use_ocr=True))
+                        loading = st.empty()
+                        loading.markdown('<div class="jrx-skeleton" aria-label="Extracting document"><span></span><span></span><span></span></div>', unsafe_allow_html=True)
+                        try:
+                            with st.spinner("Extracting text from PDF..."):
+                                extraction = (document_key, extract_pages(file_bytes, use_ocr=True))
+                        finally:
+                            loading.empty()
                             st.session_state[f"extracted_pdf_{court_key}"] = extraction
                     pages = extraction[1]
 

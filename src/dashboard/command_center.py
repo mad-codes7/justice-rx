@@ -120,7 +120,7 @@ def render_command_center(court):
                         d = pd.Timestamp(c[field][:10])
                         if d in series.index:
                             series.loc[d,name]+=1
-            freq = "W" if window <= 90 else "ME"
+            freq = "W" if window <= 90 else pd.offsets.MonthEnd()
             series = series.resample(freq).sum().reset_index()
             fig = go.Figure()
             fig.add_scatter(x=series.Date,y=series.Filings,name="Filings",mode="lines+markers",fill="tozeroy",line=dict(color=COLORS[0]))
@@ -155,7 +155,7 @@ def render_command_center(court):
                     attention.append({"Filing":c["filing_reference"],"Filed":c["filing_date"],"Action":" · ".join(reasons),"Risk":p})
             if attention:
                 df=pd.DataFrame(attention).sort_values(["Filed","Filing"])
-                st.dataframe(df,hide_index=True,column_config={"Risk":st.column_config.ProgressColumn("Delay risk",min_value=0,max_value=1,format="percent")})
+                st.dataframe(df,hide_index=True,column_config={"Risk":st.column_config.ProgressColumn("Delay risk",min_value=0,max_value=1,format="%.2f")})
                 st.download_button("Export action queue",df.to_csv(index=False),"action-queue.csv","text/csv",key="bento_export")
                 if st.button("Open scheduling workspace",key="bento_scheduler"):
                     st.session_state["workspace_destination"]="Scheduler"

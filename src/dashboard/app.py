@@ -259,16 +259,8 @@ def load_type_lookup():
 # ============================================================
 @st.cache_data
 def court_case_type_labels(state_code, dist_code, court_no):
-    path = PROCESSED_DIR / "court_type_stats.parquet"
-    if not path.exists():
-        return {}
-    rows = pd.read_parquet(path, filters=[
-        ("state_code", "=", int(state_code)),
-        ("dist_code", "=", int(dist_code)),
-        ("court_no", "=", int(court_no)),
-    ], columns=["type_name", "type_name_s"])
-    return {str(float(code)): name for code, name in rows.itertuples(index=False, name=None)
-            if isinstance(name, str) and name.strip()}
+    from src.dashboard.case_type_directory import load_court_types
+    return load_court_types(PROJECT_ROOT, state_code, dist_code, court_no)
 
 
 PUNE_COURTS = {"Civil Court Pune (#02)": 2, "District and Sessions Court Pune (#01)": 1}

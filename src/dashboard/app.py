@@ -34,7 +34,7 @@ from src.resource_allocation import allocate_resources
 from src.resource_store import (
     list_resources, reset_demo_courts, set_resource_counts, RESOURCE_LABELS, close_case,
 )
-from src.dashboard.operational_extensions import render_case_extensions, render_overview, render_scheduler, render_prediction_panel, render_case_workspace
+from src.dashboard.operational_extensions import render_case_extensions, render_overview, render_scheduler, render_prediction_panel, render_case_workspace, render_document
 from src.demo_filing import create_sample_filing
 from src.pdf_extractor import validate_pdf, extract_pages, extract_fields, ocr_available
 
@@ -653,7 +653,14 @@ elif page == "Cases":
                                                ("Case type", case_types.get(focused["case_type"], focused["case_type"])),
                                                ("CNR", focused.get("cnr")), ("Court", st.session_state["prototype_court"]))])
             else:
-                show_filing(focused, court, case_types)
+                if focused.get("document_pdf"):
+                    detail, viewer = st.columns([3,2])
+                    with viewer:
+                        render_document(focused["document_pdf"], focused["id"])
+                    with detail:
+                        show_filing(focused, court, case_types)
+                else:
+                    show_filing(focused, court, case_types)
             st.stop()
         with st.expander("Case management workspace · search and preview", expanded=True):
             selected_record = render_case_workspace(court, case_types)
@@ -857,6 +864,7 @@ elif page == "Cases":
                             st.subheader("Review the delay prediction")
                             _render_forecast(draft_forecast, draft_forecast.generated_at, review_key,
                                              case_cohort(court, type_code), inputs)
+                        retain_pdf = st.checkbox("Retain original PDF with this case (demo database; not encrypted at rest)", key=f"{review_key}_retain", value=False)
                         confirm_btn = st.button("Confirm & Register Case", type="primary",
                                                 key=f"{review_key}_confirm", disabled=draft_forecast is None)
 
@@ -875,6 +883,7 @@ elif page == "Cases":
                                         case_type=type_code,
                                         cnr=cnr_val.strip() if cnr_val.strip() else None,
                                         source="pdf_upload",
+                                        document_pdf=file_bytes if retain_pdf else None,
                                         forecast_json=draft_forecast.to_json(),
                                         model_version=draft_forecast.model_version,
                                     )

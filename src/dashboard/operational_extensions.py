@@ -212,32 +212,8 @@ def render_prediction_panel(forecast, cohort, key):
 
 
 def render_case_workspace(court, labels):
-    records = list_cases(*court)
-    left, right = st.columns([1,2])
-    with left:
-        query = st.text_input("Search filing reference, CNR or case type", key="workspace_search").strip().casefold()
-        stages = sorted({c["stage"] for c in records})
-        stage = st.selectbox("Workflow stage", ["All"]+stages, key="workspace_stage")
-        matches = [c for c in records if (stage == "All" or c["stage"] == stage) and
-                   query in " ".join(str(v or "") for v in (c.get("filing_reference"),c.get("cnr"),c.get("case_type"),labels.get(c.get("case_type"),""))).casefold()]
-        st.caption(f"{len(matches)} matching records")
-        if not matches:
-            st.info("No matching cases.")
-            return None
-        by_id = {c["id"]:c for c in matches}
-        selected = st.selectbox("Select case", list(by_id), format_func=lambda cid:by_id[cid]["filing_reference"], key="workspace_select")
-    with right:
-        c = by_id[selected]
-        st.subheader(c["filing_reference"])
-        st.caption(str(labels.get(c["case_type"],c["case_type"])))
-        a,b = st.columns(2)
-        a.metric("Stage", c["stage"].replace("_"," ").title())
-        b.metric("Filed", c["filing_date"])
-        st.write("CNR:", c.get("cnr") or "Not recorded")
-        st.write("Source:", c.get("source") or "Not recorded")
-        if st.button("Open full case workspace", type="primary", key="workspace_open"):
-            return selected
-    return None
+    from src.dashboard.case_workspace import render_workspace
+    return render_workspace(court, labels)
 
 
 def render_document(data, case_id):

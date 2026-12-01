@@ -34,6 +34,7 @@ from src.resource_allocation import allocate_resources
 from src.resource_store import (
     list_resources, reset_demo_courts, set_resource_counts, RESOURCE_LABELS, close_case,
 )
+from src.dashboard.operational_extensions import render_case_extensions, render_overview, render_scheduler
 from src.demo_filing import create_sample_filing
 from src.pdf_extractor import validate_pdf, extract_pages, extract_fields, ocr_available
 
@@ -420,6 +421,7 @@ def show_filing(case_data, court, case_types):
     else:
         inputs = (*court, case_data["case_type"], date.fromisoformat(case_data["filing_date"]))
         _render_forecast(forecast, forecast.generated_at, cid, case_cohort(court, case_data["case_type"]), inputs)
+    render_case_extensions(case_data, court, forecast, case_cohort(court, case_data["case_type"]))
     if case_data["stage"] not in ("disposed", "transferred"):
         with st.expander("Close case"):
             st.caption("Closing moves this case to Solved Cases and makes its resources available for other cases.")
@@ -429,7 +431,7 @@ def show_filing(case_data, court, case_types):
                 st.rerun()
 
 
-pages = ["Overview", "Cases", "Resources"]
+pages = ["Overview", "Cases", "Resources", "Scheduler"]
 if "workspace_destination" in st.session_state:
     st.session_state["main_nav"] = st.session_state.pop("workspace_destination")
 if st.session_state.get("main_nav") not in pages:
@@ -531,6 +533,7 @@ if page == "Overview":
             st.rerun()
     court = (sc, dc, int(cn))
     cases = ongoing_cases(court)
+    render_overview(court)
     st.subheader(f"Ongoing cases ({len(cases)})")
     if cases:
         by_id = {case["id"]: case["filing_reference"] for case in cases}
@@ -931,6 +934,11 @@ elif page == "Cases":
 # ============================================================
 # PAGE: RESOURCES
 # ============================================================
+elif page == "Scheduler":
+    render_banner("Intelligent hearing scheduler")
+    sc, dc, cn = court_selector("scheduler")
+    render_scheduler((sc, dc, int(cn)))
+
 elif page == "Resources":
     render_banner("Court Resources")
     st.markdown('<div class="page-desc">Set resource quantities and see the allocation for each case</div>', unsafe_allow_html=True)

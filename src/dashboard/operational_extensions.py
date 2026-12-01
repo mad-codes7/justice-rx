@@ -2,14 +2,14 @@
 import json
 from html import escape
 import plotly.graph_objects as go
-from datetime import date, timedelta
+from datetime import date, timedelta, time
 from math import isfinite
 import pandas as pd
 import streamlit as st
 import plotly.express as px
 from src.case_store import list_cases
 from src.case_planner import plan_queue, approve_proposal, TASK_DEFINITIONS
-from src.resource_store import list_bookings, case_booking_history, complete_case_booking, list_resources
+from src.resource_store import list_bookings, case_booking_history, complete_case_booking, list_resources, reschedule_case_task
 
 
 PALETTE = ["#57c4bb", "#7299e4", "#e5b76f", "#a3a9dc", "#8cb8a7"]
@@ -214,6 +214,22 @@ def render_scheduler(court):
         st.dataframe(df[["case_id","resource_name","booking_date","start_time","end_time","task_type"]],hide_index=True)
     else:
         st.info("No confirmed upcoming reservations.")
+    st.subheader("Move a reservation")
+    tasks = {(b["case_id"],b["task_type"],b["booking_date"],b["start_time"]) for b in bookings
+             if b["case_id"] in cases and cases[b["case_id"]]["stage"] == str(b["task_type"])+"_scheduled"}
+    if tasks:
+        task = st.selectbox("Reservation", sorted(tasks), format_func=lambda t: f"{cases[t[0]]['filing_reference']} · {t[1]} · {t[2]} {t[3]}")
+        with st.form("move_reservation"):
+            day = st.date_input("New date", value=date.fromisoformat(task[2]), min_value=date.today())
+            clock = st.time_input("New start time", value=time.fromisoformat(task[3]), step=900)
+            if st.form_submit_button("Validate and move", type="primary"):
+                ok,msg = reschedule_case_task(*task,day.isoformat(),clock.strftime("%H:%M"))
+                if ok:
+                    st.session_state["scheduler_message"]=msg
+                    st.rerun()
+                st.error(msg)
+    else:
+        st.caption("No movable reservations in the selected calendar range.")
     st.subheader("Complete scheduled tasks")
     for cid,c in cases.items():
         for task,definition in TASK_DEFINITIONS.items():
@@ -269,3 +285,21 @@ def render_case_workspace(court, labels):
         if st.button("Open full case workspace", type="primary", key="workspace_open"):
             return selected
     return None
+
+
+def render_document(data, case_id):
+    """Render pages server-side rather than embedding an active PDF document."""
+    import pypdfium2 as pdfium
+    st.subheader("Original filing")
+    st.download_button("Download retained PDF", data, file_name=f"case-{case_id}.pdf", mime="application/pdf", key=f"pdf_dl_{case_id}")
+    try:
+        with pdfium.PdfDocument(data) as doc:
+            page_index = st.number_input("Page", min_value=1, max_value=len(doc), value=1, key=f"pdf_page_{case_id}")
+            with doc[int(page_index)-1] as page:
+                bitmap = page.render(scale=1.3)
+                try:
+                    st.image(bitmap.to_pil().copy(), use_container_width=True)
+                finally:
+                    bitmap.close()
+    except Exception:
+        st.warning("Preview unavailable. Download the retained original to view it.")

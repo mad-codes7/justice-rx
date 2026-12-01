@@ -54,6 +54,7 @@ def _migrate(connection):
         ("created_at", "TEXT"),
         ("completed_at", "TEXT"),
         ("ready_at", "TEXT"),
+        ("document_pdf", "BLOB"),
     ]
     for col, typedef in migrations:
         if col not in existing:
@@ -85,9 +86,12 @@ def register_case(
     source: str = "manual",
     forecast_json: str | None = None,
     model_version: str | None = None,
+    document_pdf: bytes | None = None,
     db_path=DEFAULT_DB,
 ) -> int:
     """Save a filing and return its internal case ID."""
+    if document_pdf is not None and (len(document_pdf) > 20*1024*1024 or not document_pdf.startswith(b"%PDF-")):
+        raise ValueError("Invalid PDF or document exceeds 20 MB.")
     court = _court_key(state_code, dist_code, court_no)
     reference = filing_reference.strip()
     category = case_type.strip()
@@ -119,6 +123,8 @@ def register_case(
         if cursor.rowcount == 0:
             raise ValueError("This filing reference already exists in the selected court.")
 
+        if document_pdf is not None:
+            connection.execute("UPDATE cases SET document_pdf=? WHERE id=?", (document_pdf,cursor.lastrowid))
         return cursor.lastrowid
 
 

@@ -118,55 +118,8 @@ def render_case_extensions(case, court, forecast, cohort):
 
 
 def render_overview(court):
-    cases = list_cases(*court)
-    today = date.today()
-    end = today + timedelta(days=6)
-    bookings = list_bookings(*court,from_date=today.isoformat(),to_date=end.isoformat())
-    active = [c for c in cases if c["stage"] not in ("disposed","transferred")]
-    closed = [c for c in cases if c["stage"] == "disposed"]
-    probs = []
-    for c in active:
-        try:
-            f=json.loads(c.get("forecast_json") or "{}")
-            p=f.get("delay_probability")
-            if f.get("available") and p is not None and isfinite(p) and 0 <= p <= 1:
-                probs.append(p)
-        except (ValueError,TypeError):
-            continue
-    hearings = {(b["case_id"],b["booking_date"],b["start_time"]) for b in bookings if b["task_type"]=="hearing"}
-    for col,(label,value) in zip(st.columns(4),[("Total filings",len(cases)),("Active cases",len(active)),("Disposed cases",len(closed)),("Hearings next 7 days",len(hearings))]):
-        col.metric(label,value)
-    ages=[(today-date.fromisoformat(c["filing_date"])).days for c in active]
-    for col,(label,value) in zip(st.columns(4),[("Mean active age",f"{sum(ages)/len(ages):.0f} days" if ages else "—"),("High delay risk (≥50%)",sum(p>=.5 for p in probs) if probs else "—"),("Active forecasts available",f"{len(probs)}/{len(active)}"),("Configured resources",len(list_resources(*court)))]):
-        col.metric(label,value)
-    st.subheader("Case analytics")
-    if cases:
-        df=pd.DataFrame(cases)
-        df["Month"]=pd.to_datetime(df["filing_date"]).dt.to_period("M").astype(str)
-        a,b=st.columns([1,2])
-        with a:
-            stage = df.assign(Stage=df["stage"].str.replace("_"," ").str.title()).groupby("Stage").size().reset_index(name="Cases")
-            chart(px.pie(stage,names="Stage",values="Cases",hole=.65,title="Case lifecycle",color_discrete_sequence=PALETTE),"ops_stage")
-        with b:
-            trend = df.groupby("Month").size().reset_index(name="Filings")
-            fig = px.area(trend,x="Month",y="Filings",title="Registered filings by month",color_discrete_sequence=PALETTE)
-            chart(fig,"ops_month")
-        st.plotly_chart(px.bar(df.groupby("case_type").size().nlargest(10).reset_index(name="Cases"),x="case_type",y="Cases",title="Top case types (codes)"),key="ops_types")
-    if probs:
-        st.plotly_chart(px.histogram(x=probs,nbins=10,range_x=[0,1],labels={"x":"Delay probability"},title="Saved active forecasts"),key="ops_risk")
-    if bookings:
-        df=pd.DataFrame(bookings)
-        st.plotly_chart(px.bar(df.groupby(["booking_date","resource_type"]).size().reset_index(name="Reservations"),x="booking_date",y="Reservations",color="resource_type",title="Resource reservations next 7 days"),key="ops_bookings")
-    if not cases:
-        st.info("Register a filing to populate court analytics. No example statistics are displayed.")
-    st.subheader("Action center")
-    attention = [c for c in active if c["stage"] in ("registered","scrutinized")]
-    if attention:
-        rows = [{"Filing":c["filing_reference"],"Next action":"Registry scrutiny" if c["stage"]=="registered" else "Schedule hearing","Filed":c["filing_date"]} for c in attention]
-        st.dataframe(pd.DataFrame(rows),hide_index=True)
-    else:
-        st.caption("No active cases waiting for a scrutiny or hearing reservation.")
-    st.caption("Operational statistics reflect local registered cases, not statewide historical totals.")
+    from src.dashboard.command_center import render_command_center
+    render_command_center(court)
 
 
 def render_scheduler(court):

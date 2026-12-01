@@ -147,6 +147,34 @@ section[data-testid="stSidebar"] [role="radiogroup"] label{margin:3px 0;padding:
     .resource-card p {margin:8px 0;color:#465a64}
     .resource-card strong {font-size:1.35rem;color:var(--teal)}
     .resource-card progress {display:block;width:100%;height:9px;accent-color:var(--teal)}
+
+    /* Workspace visual system: restrained navy, warm white and teal. */
+    :root {--ink:#142d3b;--teal:#236b65;--paper:#f4f6f5;--line:#dce5e2}
+    .block-container {max-width:1480px;padding:2.8rem clamp(1rem,3vw,3rem) 4rem}
+    [data-testid="stMain"] h2 {font-size:1.32rem;letter-spacing:-.025em;font-weight:700}
+    [data-testid="stMain"] h3 {letter-spacing:-.02em}
+    section[data-testid="stSidebar"] {background:#142d3b;border-right:1px solid #294450}
+    section[data-testid="stSidebar"] [role="radiogroup"] label {padding:12px 14px;margin:4px 0;border-radius:9px;transition:background .16s}
+    section[data-testid="stSidebar"] [role="radiogroup"] label:hover {background:#244653}
+    section[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked) {background:#245b59;box-shadow:inset 3px 0 #b7d7c7}
+    .court-banner {min-height:116px;border-radius:16px;border-bottom:0;align-items:center;box-shadow:0 8px 24px #142d3b12}
+    .court-banner h1 {font-family:"Segoe UI",Arial,sans-serif;font-size:clamp(1.8rem,4vw,3rem);font-weight:650;letter-spacing:-.045em}
+    .court-banner .eyebrow {font-size:.72rem;font-weight:650;letter-spacing:.15em;color:#d1e5df;margin-bottom:8px}
+    .record-title {font-family:"Segoe UI",Arial,sans-serif;font-weight:700;font-size:clamp(1.6rem,3vw,2.4rem)}
+    [data-testid="stMain"] [data-testid="stMetric"] {height:100%;min-height:108px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 3px 10px #142d3b06}
+    [data-testid="stMain"] [data-testid="stMetricLabel"] p {font-size:.81rem;color:#526871;font-weight:600}
+    [data-testid="stMain"] [data-testid="stMetricValue"] {font-size:clamp(1.35rem,2.8vw,2rem);font-weight:700;color:#142d3b;letter-spacing:-.045em}
+    [data-testid="stMain"] [data-testid="stPlotlyChart"] {background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px;overflow:hidden}
+    [data-testid="stMain"] [data-testid="stDataFrame"] {border-radius:12px;overflow:hidden;border:1px solid var(--line)}
+    [data-testid="stMain"] [data-testid="stExpander"],[data-testid="stMain"] [data-testid="stVerticalBlockBorderWrapper"] {border-radius:14px}
+    .stApp button {border-radius:9px;font-weight:600;transition:background .15s,border-color .15s}
+    .stTabs [role="tab"] {padding:10px 14px;font-weight:600}
+    .case-row {padding:16px;border-radius:12px;border-left:3px solid #87b0a5}
+    .case-row:hover {border-color:#93b6ad;background:#fbfdfc}
+    .stage-badge,.resource-type-badge {border-radius:6px;font-size:.72rem;padding:4px 8px}
+    .empty-state {padding:24px}
+    @media(max-width:700px){.block-container{padding:2rem 1rem 3rem}.court-banner{min-height:100px;padding:20px}.stTabs [role="tab"]{padding:8px}.filing-steps li{font-size:.72rem}}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -517,7 +545,7 @@ def render_banner(title):
     if header_image.is_file():
         photo = base64.b64encode(header_image.read_bytes()).decode("ascii")
         banner = f"background-image:linear-gradient(95deg,#172f3cf2,#172f3c66),url(data:image/jpeg;base64,{photo})"
-    st.markdown(f'<header class="court-banner" style="{banner}"><h1>{title}</h1></header>', unsafe_allow_html=True)
+    st.markdown(f'<header class="court-banner" style="{banner}"><div><div class="eyebrow">JUSTICE-RX / COURT INTELLIGENCE</div><h1>{title}</h1></div></header>', unsafe_allow_html=True)
 
 
 if page == "Overview":

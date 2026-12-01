@@ -123,74 +123,8 @@ def render_overview(court):
 
 
 def render_scheduler(court):
-    st.caption("Earliest feasible slots in ready-queue order, respecting resource rosters and existing bookings. Human approval required.")
-    cases={c["id"]:c for c in list_cases(*court)}
-    plans=plan_queue(*court)
-    ready = sum(bool(p.proposed_date) and not p.bottleneck for p in plans.values())
-    for col,(label,value) in zip(st.columns(3),[("Ready queue",len(plans)),("Slots proposed",ready),("Awaiting capacity",len(plans)-ready)]):
-        col.metric(label,value)
-    st.subheader("Review proposed slots")
-    if not plans:
-        st.info("No ready cases awaiting scheduling.")
-    for cid,p in plans.items():
-        with st.container(border=True):
-            st.write(f"**{cases[cid]['filing_reference']} — {p.task_name}**")
-            if p.bottleneck:
-                st.warning(p.bottleneck)
-            else:
-                st.write(f"{p.proposed_date} · {p.proposed_start}–{p.proposed_end} · {p.resource_name}")
-                if st.button("Approve slot",key=f"sched_approve_{cid}"):
-                    ok,msg=approve_proposal(p)
-                    if ok:
-                        st.session_state["scheduler_message"]=msg
-                        st.rerun()
-                    st.error(msg)
-    if msg:=st.session_state.pop("scheduler_message",None):
-        st.success(msg)
-    st.subheader("Confirmed schedule")
-    left, middle, right = st.columns(3)
-    with left:
-        view = st.radio("Calendar view", ["Day", "Week", "Month"], horizontal=True)
-    with middle:
-        today = st.date_input("Starting date", value=date.today(), key="scheduler_date")
-    with right:
-        resource_filter = st.selectbox("Resource type", ["All", "courtroom", "staff", "session"])
-    days = {"Day":1,"Week":7,"Month":30}[view]
-    bookings=list_bookings(*court,from_date=today.isoformat(),to_date=(today+timedelta(days=days-1)).isoformat())
-    if resource_filter != "All":
-        bookings = [b for b in bookings if b["resource_type"] == resource_filter]
-    if bookings:
-        df=pd.DataFrame(bookings)
-        df["Start"]=pd.to_datetime(df["booking_date"]+" "+df["start_time"])
-        df["End"]=pd.to_datetime(df["booking_date"]+" "+df["end_time"])
-        chart(px.timeline(df,x_start="Start",x_end="End",y="resource_name",color="task_type",hover_data=["case_id"],title=f"{view} resource calendar",color_discrete_sequence=PALETTE),"sched_calendar")
-        st.dataframe(df[["case_id","resource_name","booking_date","start_time","end_time","task_type"]],hide_index=True)
-    else:
-        st.info("No confirmed upcoming reservations.")
-    st.subheader("Move a reservation")
-    tasks = {(b["case_id"],b["task_type"],b["booking_date"],b["start_time"]) for b in bookings
-             if b["case_id"] in cases and cases[b["case_id"]]["stage"] == str(b["task_type"])+"_scheduled"}
-    if tasks:
-        task = st.selectbox("Reservation", sorted(tasks), format_func=lambda t: f"{cases[t[0]]['filing_reference']} · {t[1]} · {t[2]} {t[3]}")
-        with st.form("move_reservation"):
-            day = st.date_input("New date", value=date.fromisoformat(task[2]), min_value=date.today())
-            clock = st.time_input("New start time", value=time.fromisoformat(task[3]), step=900)
-            if st.form_submit_button("Validate and move", type="primary"):
-                ok,msg = reschedule_case_task(*task,day.isoformat(),clock.strftime("%H:%M"))
-                if ok:
-                    st.session_state["scheduler_message"]=msg
-                    st.rerun()
-                st.error(msg)
-    else:
-        st.caption("No movable reservations in the selected calendar range.")
-    st.subheader("Complete scheduled tasks")
-    for cid,c in cases.items():
-        for task,definition in TASK_DEFINITIONS.items():
-            if c["stage"]==task+"_scheduled":
-                if st.button(f"Complete {definition['name']} · {c['filing_reference']}",key=f"sched_complete_{cid}_{task}"):
-                    if complete_case_booking(cid,task,definition["next_stage"]):
-                        st.rerun()
-                    st.warning("Task can only be completed after its confirmed booking ends.")
+    from src.dashboard.hearing_workspace import render_hearing_workspace
+    render_hearing_workspace(court)
 
 
 def render_prediction_panel(forecast, cohort, key):
